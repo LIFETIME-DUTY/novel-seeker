@@ -44,12 +44,26 @@ def scan(chapters, names):
                 add("半角标点", where, p)
             if DUP_PUNCT.search(p):
                 add("重复标点（作者语气可忽略 ？？/！！）", where, p)
-            if SINGLE_DASH.search(p):
-                add("单个破折号", where, p)
+            dash_m = SINGLE_DASH.search(p)
+            if dash_m:
+                near = p[max(0, dash_m.start() - 3):dash_m.end() + 3]
+                if not re.search(r"\d", near):
+                    add("单个一字线/破折号（先确认是否连接号）", where, p)
             if SINGLE_ELL.search(p):
                 add("单个省略号", where, p)
-            if CENSOR.search(p):
-                add("站点规避符残留", where, p)
+            censor_hit = CENSOR.search(p)
+            if censor_hit:
+                # 只有命中 normalize 的敏感词/规避词白名单，才叫“规避符残留”；
+                # 普通并列斜杠（他/她、和/或）等只列为待人工判断的候选。
+                try:
+                    from normalize import SENSITIVE_RES
+                    known = any(rx.search(p) for rx, _ in SENSITIVE_RES)
+                except Exception:
+                    known = False
+                if known:
+                    add("站点规避符残留", where, p)
+                else:
+                    add("汉字间点/斜杠（候选，需人工判断，不一定是错）", where, p)
             if STRAIGHT_QUOTE.search(p):
                 add("直引号", where, p)
             stripped = p.rstrip()
@@ -89,6 +103,8 @@ def main() -> int:
 
     args.names = [x for a in args.names for x in re.split(r"[,，、\s]+", a) if x]
     issues, total = scan(chapters, args.names)
+    # “专名计数”只是信息行，不是问题；--strict 只统计真正的问题。
+    problem_count = sum(len(v) for k, v in issues.items() if k != "专名计数")
     n_para = sum(len(c["paragraphs"]) for c in chapters)
     lines = [
         "# 体检报告",
@@ -113,7 +129,7 @@ def main() -> int:
     if args.out:
         with open(args.out, "w", encoding="utf-8") as f:
             f.write(text + "\n")
-    return 0
+    return 1 if (args.strict and problem_count) else 0
 
 
 if __name__ == "__main__":

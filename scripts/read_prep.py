@@ -56,7 +56,7 @@ def build_outline(chs: list[dict]) -> str:
         "# 全书概览（机器生成，供阅读时对照）",
         "",
         f"- 章数：{len(chs)}　总字数：{total_chars}　总段数：{total_paras}",
-        f"- 含引号的段：{dlg}（{dlg / total_paras * 100:.1f}%）"
+        f"- 含引号的段：{dlg}（{dlg / max(1, total_paras) * 100:.1f}%）"
         f"　平均段长：{total_chars / max(1, total_paras):.1f} 字",
         f"- 首章：{one_line((chs[0].get('paragraphs') or [''])[0], 60)}" if chs else "",
         "",
@@ -64,9 +64,10 @@ def build_outline(chs: list[dict]) -> str:
         "|---|---|---|---|---|",
     ]
     for c in chs:
-        paras = c.get("paragraphs") or [""]
+        paras = c.get("paragraphs") or []
+        first = paras[0] if paras else ""
         lines.append(
-            f"| {c.get('num')} | {c.get('title') or ''} | {chars_of(c)} | {len(paras)} | {one_line(paras[0])} |"
+            f"| {c.get('num')} | {c.get('title') or ''} | {chars_of(c)} | {len(paras)} | {one_line(first)} |"
         )
     return "\n".join(x for x in lines if x is not None) + "\n"
 

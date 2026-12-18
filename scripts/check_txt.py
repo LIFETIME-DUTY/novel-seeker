@@ -26,7 +26,9 @@ from xml.etree import ElementTree as ET
 
 XHTML = "{http://www.w3.org/1999/xhtml}"
 CHAP_FILE = re.compile(r"^OEBPS/text/ch(\d+)\.xhtml$")
-HEAD_RE = re.compile(r"^(第\s*[\d〇零一二三四五六七八九十百]+\s*[章话回节]|番外)")
+# 章节标题行必须整行是 display　title（或只有 display）；这样正文里恰好以“第一章…”开头的
+# 句子不会被误当成新章节。
+HEAD_RE = re.compile(r"^(?:第\s*[\d〇零一二三四五六七八九十百]+\s*[章话回节]|番外[^\s　]*)(?:\s|　|$)")
 NOTE_MARK = "【作者有话要说】"
 SEP_RE = re.compile(r"^[=\-—＊*·•◇❖]{3,}$")
 

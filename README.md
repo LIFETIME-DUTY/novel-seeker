@@ -45,7 +45,7 @@ python -m pip install requests pycryptodome Pillow numpy PySocks   # 全装
 ```
 
 > 解压后**不装任何依赖**也能直接跑通测试与成书主流程，可自行验证：
-> `python tests/run_bare.py`（它会屏蔽 Pillow/numpy/requests 再跑那两套测试，应输出 `BARE OK`）。
+> `python tests/run_bare.py`（它会屏蔽 Pillow/numpy/requests 再跑那三套测试，应输出 `BARE OK`）。
 
 ## 目录结构
 
@@ -67,7 +67,8 @@ novel-seeker/
 ├── scripts/                     # 21 个可执行脚本（见下表）
 └── tests/
     ├── run_smoke.py             # 全链路冒烟（35 项断言，自造 6 章书）
-    └── verify_review_fixes.py   # 回归：把踩过的 P0 bug 固化成断言（18 项）
+    ├── verify_review_fixes.py   # 回归：把踩过的 P0 bug 固化成断言（18 项）
+    └── verify_audit_fixes.py    # 回归：2026-12 全面审查确认的闸门/构建/patch 修复
 ```
 
 ## 脚本一览
@@ -82,7 +83,7 @@ novel-seeker/
 | 构建 | `build_book.py` | 生成 txt + epub3（封面/扉页/简介/部卷两级目录/插图/作者有话要说/长章分节/版权页） |
 | 构建 | `make_cover.py` | 程序化原创封面（渐变 + 书名 + 作者，无平台字样） |
 | 构建 | `inject_cover.py` | 给已有 epub 换封面（自动转码、刷新 `dcterms:modified`） |
-| 构建 | `patch_epub.py` | 给**任意** epub 改扉页/简介/版权页/修 nav+ncx，不需要源 JSON |
+| 构建 | `patch_epub.py` | 给已有 epub（OEBPS 布局）改扉页/简介/版权页/修 nav+ncx，不需要源 JSON |
 | 审校 | `read_prep.py` | 生成《先读懂》材料：大纲、人物表、风格样本、九节 brief 模板 |
 | 审校 | `check_reading.py` | 九节 brief 闸门（留白节允许"本书没有明显留白"声明，只 WARN） |
 | 审校 | `check_part.py` | 分卷校验：段数、人名、数字、英文、相似度、缺章/越界 |
@@ -92,20 +93,22 @@ novel-seeker/
 | 审校 | `merge_parts.py` → `make_diff.py` | 生成审校 diff 台账（逐段增删 + 类型统计） |
 | 质检 | `validate_epub.py` | 结构 + 目录一致性 + 图片存在 + 正文逐字比对（可选 `--chapters`） |
 | 质检 | `check_txt.py` | txt ↔ epub 逐章逐段比对 |
-| 质检 | `final_check.py` | 专名/数字/英文一致性与残留问题体检（`--strict` 有非零退出码） |
+| 质检 | `final_check.py` | 标点/字面异常与专名计数体检；`--strict` 有问题才返回非零（数字/英文 token 由 `check_part.py` 查） |
 | 工具 | `make_freq.py` | 用一本正常书统计常用字，供判真使用 |
 | 工具 | `_common.py` | 共享常量（结构字段 `part`/`figures`/`note`） |
 
 ## 快速开始（最小路径）
 
 ```bash
-export PYTHONIOENCODING=utf-8          # Windows 中文输出必须
+# 中文输出：Linux/macOS 用 export PYTHONIOENCODING=utf-8
+# Windows PowerShell 用 $env:PYTHONIOENCODING='utf-8'；cmd 用 set PYTHONIOENCODING=utf-8
 
 # 1. 定位书源（示例：晋江搜索）
 python scripts/fetch_jjwxc.py search "书名"
 
-# 2. 抓正文（长佩需要 --proxy 或等风控冷却）
-python scripts/fetch_changpei.py chapters --nid 12345 -o _work/raw --log _work/fetch.log
+# 2. 抓正文（长佩需要 --proxy 或等风控冷却；先取章节表，再按表抓正文）
+python scripts/fetch_changpei.py list 12345 -o _work/raw/chlist.json
+python scripts/fetch_changpei.py chapters _work/raw/chlist.json -o _work/raw/chapters.json --log _work/fetch.log
 
 # 3. 判真 + 完整性
 python scripts/textcheck.py _work/raw/chapters.json
@@ -128,12 +131,13 @@ python scripts/check_txt.py "书名（抓取版）.txt" "书名（抓取版）.e
 ## 测试
 
 ```bash
-python tests/run_smoke.py            # 35 项：自造 6 章书跑完整链路
-python tests/verify_review_fixes.py  # 18 项：历史 P0 bug 回归
-python tests/run_bare.py             # 零依赖环境自检（屏蔽 Pillow/numpy/requests 再跑上面两套）
+python tests/run_smoke.py             # 35 项：自造 6 章书跑完整链路
+python tests/verify_review_fixes.py   # 18 项：历史 P0 bug 回归
+python tests/verify_audit_fixes.py    # 全面审查修复回归：闸门/构建/patch/边界
+python tests/run_bare.py              # 零依赖环境自检（屏蔽 Pillow/numpy/requests 再跑上面三套）
 ```
 
-两套都应为 `ALL PASS`。`run_smoke.py -v` 打印每步输出，`--keep` 保留临时目录供检查。
+三套都应为 `ALL PASS`。`run_smoke.py -v` 打印每步输出，`--keep` 保留临时目录供检查。
 
 ## 已知限制
 
@@ -141,9 +145,13 @@ python tests/run_bare.py             # 零依赖环境自检（屏蔽 Pillow/num
 - `textcheck.py` 的阈值是经验值（真实书常用字占比 ≈0.92，伪文本 ≈0.07），自建语料可用 `make_freq.py` 校准。
 - `pron_scan.py` 是提示器，不是判官：命中不等于错，需要看上下文。
 - macOS / Linux 未实机验证；`make_cover.py` 需要系统里有中文字体（找不到会报错，用 `--font` 指定）。
+- `patch_epub.py` 假设 epub 是 OEBPS 布局（`OEBPS/content.opf` + 根 `nav.xhtml`、`toc.ncx`）；其它布局不要直接套用。
+- `make_cover.py` 是渐变/底图模板，不负责判断封面设计好坏；视觉一定要打开缩略图自检。
 - 只处理**中文网络小说**。PDF / Office / 纯格式转换不要用这个 skill。
 
 ## 版本
 
 - 2026-11：首版。含 21 个脚本、7 篇参考、2 套测试；独立审查发现的 9 个 P0 与主要 P1 已修复并固化为回归。
 - 2026-12：新增 `references/punctuation-constraints.md`（GB/T 15834—2011《标点符号用法》标点约束：优先级、红黄绿清单、条款速查），接入阶段 7 审校；参考文档 7 → 8 篇。
+- 2026-12：书源规则补充：疑似书籍的网盘 / 私域下载链接不硬下、不绕过，把链接报给用户查看（SKILL 阶段 0 + `references/sources.md`）。
+- 2026-12：按全面审查修闸门/构建/patch 缺陷：`final_check --strict` 真正退出、`check_reading` 占位识别、`validate_epub` 目录文案/外链/重号检查、`--new-id` 持久化、`meta.parts` 两级目录、`--fix-nav` 保留部卷、`--no-colophon` 生效；新增 `tests/verify_audit_fixes.py`。

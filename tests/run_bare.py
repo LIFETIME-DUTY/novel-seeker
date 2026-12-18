@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""模拟「没装任何第三方库」的干净环境：屏蔽 requests/PIL/numpy/Crypto，再跑两套测试。
+"""模拟「没装任何第三方库」的干净环境：屏蔽 requests/PIL/numpy/Crypto，再跑三套测试。
 
 用法：python tests/run_bare.py
 """
@@ -43,7 +43,7 @@ def main():
     env["PYTHONIOENCODING"] = "utf-8"
 
     rc = 0
-    for script in ("tests/run_smoke.py", "tests/verify_review_fixes.py"):
+    for script in ("tests/run_smoke.py", "tests/verify_review_fixes.py", "tests/verify_audit_fixes.py"):
         print(f"\n=== {script}（无 Pillow/numpy/requests）")
         r = subprocess.run([sys.executable, os.path.join(ROOT, script)],
                            cwd=ROOT, env=env, capture_output=True, text=True,

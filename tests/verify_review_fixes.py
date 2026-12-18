@@ -101,7 +101,7 @@ io.open(ch, "w", encoding="utf-8").write(json.dumps({"chapters": [
     {"num": 1, "title": "a", "display": "第1章", "paragraphs": ["她笑了。"]}]}, ensure_ascii=False))
 ed = os.path.join(tmp, "edits.json")
 io.open(ed, "w", encoding="utf-8").write(json.dumps({"edits": [
-    {"chapter": 1, "para": 1, "before": "她笑了。", "after": "她甲笑了。"},
+    {"num": 1, "para": 1, "before": "她笑了。", "after": "她甲笑了。"},
     {"chapter": 99, "para": 1, "before": "不存在", "after": "也不存在"},
 ]}, ensure_ascii=False))
 outp = os.path.join(tmp, "applied.json")

@@ -170,6 +170,9 @@ def main() -> int:
             chapters = json.load(f)
         if isinstance(chapters, dict):
             chapters = chapters.get("chapters") or []
+        if not chapters:
+            print("FAIL: 没有章节（空的 chapters JSON 不算通过）")
+            return 1
         bad = 0
         for ch in chapters:
             text = "\n".join(ch.get("paragraphs") or [])

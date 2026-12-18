@@ -29,8 +29,15 @@ SECTIONS = [
     ("红线", "8. 本作审校红线"),
     ("自检", "9. 三句自检"),
 ]
-BLANK_HINT = re.compile(r"^\s*\{.*\}\s*$")
-NO_BLANK_HINTS = ("没有", "无明", "几乎没", "基本没", "不构成留白", "不涉及留白", "无明显")
+PLACEHOLDER_BRACE = re.compile(r"[{}]")
+NO_BLANK_HINTS = ("几乎没有明显留白", "几乎无明显留白", "没有明显留白", "无明显留白",
+                  "几乎没有留白", "基本没有留白", "不构成留白", "不涉及留白")
+# 第 9 节模板只有三个自检问题，没有花括号；整节只剩这些问句算未填。
+SELF_CHECK_QUESTIONS = (
+    "我能用一句话说清这本书在写什么吗？",
+    "我能说清每个代词最可能指谁吗？",
+    "我知道哪些",
+)
 
 
 def split_sections(text: str) -> dict[str, str]:
@@ -62,13 +69,19 @@ def is_filled(body: str) -> bool:
     body = body.strip()
     if not body:
         return False
-    if BLANK_HINT.match(body):
+    # 模板占位符可能嵌在长句里（如 “- 人称：{第一人称 / …}”）或跨多行；
+    # 只要答案里还留着花括号，就说明这一节还没填。
+    if PLACEHOLDER_BRACE.search(body):
         return False
     # 只剩表格分隔行 / 表头也算空
     lines = [ln for ln in body.splitlines() if ln.strip() and not set(ln.strip()) <= set("|-: ")]
     if len(lines) <= 1 and lines and lines[0].startswith("|"):
         return False
-    return len(re.sub(r"\s", "", body)) >= 5
+    # 第 9 节只有模板自检问句、没有作答，也算没填
+    meaningful = [ln for ln in lines if not any(q in ln for q in SELF_CHECK_QUESTIONS)]
+    if not meaningful:
+        return False
+    return len(re.sub(r"\s", "", "\n".join(meaningful))) >= 5
 
 
 def main() -> int:

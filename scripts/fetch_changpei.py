@@ -12,8 +12,9 @@
     直连 api1.gongzicp.com 一律返回「访问异常」。
   - 必需请求头：Authorization: Basic <见 SPA 主包>、Client: pc|h5、普通 UA/Referer。
   - 正文是 AES-CBC/PKCS7：key=b"u0LRrbu$Enm84koA"，iv=b"$h$b3!iGzsYnnshj"（base64 后解）。
-  - 风控：data.check>=2 时 content 仍是合法密文，但明文是随机汉字（伪文本）；判真三闸门：
-    常用字占比 >=0.85、字数/kt 比例 0.7–1.55、标点密度 >=1/60 字。
+  - 风控：data.check>=2 时 content 仍是合法密文，但明文是随机汉字（伪文本）；判真闸门
+    统一走 textcheck（默认 常用字占比 >=0.80、字数/kt 0.7–1.55、标点密度 >=1/80、汉字数 >=200；
+    可用 --ratio-min / --pd-min / --min-len 放宽，短章尤其要调 --min-len）。
   - 同一出口 IP 连续请求会被降级：换代理/等待。免费文也可能触发，不是登录墙。
   - 遇到需要过验证码（阿里云滑块）时停下来告诉用户，不做绕过。
 """
@@ -72,7 +73,8 @@ class _Tee:
 
 
 def http_json(path: str, params: dict, proxies: dict | None = None) -> dict:
-    r = requests.get(BASE + path, params=params, headers=HEADERS, timeout=15, verify=False, proxies=proxies)
+    r = requests.get(BASE + path, params=params, headers=HEADERS, timeout=15, proxies=proxies)
+    r.raise_for_status()
     return r.json()
 
 
@@ -99,8 +101,10 @@ def common_ratio(text: str) -> float:
     return textcheck.common_ratio(text, _freq())
 
 
-def looks_real(text: str, kt: int | None, ratio_floor=0.80) -> tuple[bool, str]:
-    ok, why = textcheck.looks_real(text, kt=kt, freq=_freq(), ratio_min=ratio_floor)
+def looks_real(text: str, kt: int | None, ratio_floor=0.80,
+               pd_min: float = 1.0 / 80, min_len: int = 200) -> tuple[bool, str]:
+    ok, why = textcheck.looks_real(text, kt=kt, freq=_freq(), ratio_min=ratio_floor,
+                                   pd_min=pd_min, min_len=min_len)
     return ok, why
 
 
@@ -129,7 +133,8 @@ def cmd_list(nid: int, out: str) -> None:
         print(f"{i:>3} cid={x.get('id')} kt={x.get('kt_number')} {x.get('name')}")
 
 
-def cmd_chapters(chlist: str, out: str, sleep: float, proxies: dict | None = None) -> int:
+def cmd_chapters(chlist: str, out: str, sleep: float, proxies: dict | None = None,
+                 gate: dict | None = None) -> int:
     with open(chlist, encoding="utf-8") as f:
         items = json.load(f)
     done: dict[int, dict] = {}
@@ -148,7 +153,7 @@ def cmd_chapters(chlist: str, out: str, sleep: float, proxies: dict | None = Non
             check = (data.get("data") or {}).get("check")
             content = ((data.get("data") or {}).get("chapterInfo") or {}).get("content") or ""
             text = decrypt(content) if content else ""
-            ok, why = looks_real(text, int(item.get("kt_number") or 0))
+            ok, why = looks_real(text, int(item.get("kt_number") or 0), **(gate or {}))
             print(f"[{num}] cid={cid} check={check} key={why} chars={len(re.sub(r"\s", '', text))}")
             if ok:
                 ch = {
@@ -181,6 +186,9 @@ def main() -> int:
     ap.add_argument("--sleep", type=float, default=3.0)
     ap.add_argument("--proxy", default="", help="HTTP 代理，如 http://127.0.0.1:1080；风控按出口 IP 计")
     ap.add_argument("--log", default="", help="日志文件路径（追加）；建议带书名与时间戳，避免并发覆盖")
+    ap.add_argument("--ratio-min", type=float, default=0.80, help="常用字占比下限（默认 0.80）")
+    ap.add_argument("--pd-min", type=float, default=1.0 / 80, help="标点密度下限（默认 1/80）")
+    ap.add_argument("--min-len", type=int, default=200, help="单章最少汉字数（默认 200；短章可放宽）")
     args = ap.parse_args()
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     if args.log:
@@ -194,7 +202,8 @@ def main() -> int:
     if args.cmd == "list":
         cmd_list(int(args.arg), args.out)
         return 0
-    return cmd_chapters(args.arg, args.out, args.sleep, proxies=proxies)
+    gate = {"ratio_floor": args.ratio_min, "pd_min": args.pd_min, "min_len": args.min_len}
+    return cmd_chapters(args.arg, args.out, args.sleep, proxies=proxies, gate=gate)
 
 
 if __name__ == "__main__":

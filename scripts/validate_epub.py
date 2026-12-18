@@ -12,15 +12,18 @@
 检查项:
   1. mimetype 是第一条且 STORED，内容 application/epub+zip
   2. container / opf / nav / ncx / 所有 xhtml 均可解析
-  3. manifest ↔ zip 一致；spine 的 idref 都在 manifest 里
+  3. manifest ↔ zip 双向一致（包内不得有未声明文件）；spine 的 idref 都在 manifest 里
   4. 每个章节文件在 spine 里正好出现一次（防“文件在包里但阅读器不显示”）
   5. nav 每条都在 ncx 里、顺序一致；章节条目数量/顺序一致；ncx 多出的只允许是部/卷节点
   6. 前置页（扉页/简介）必须进 nav（Apple 图书按 NCX 导航）
   7. 封面：manifest cover-image + text/cover.xhtml + spine 首位 + 图片 magic 与 media-type 一致
-  8. 正文里的 <img> 必须存在、不得是绝对路径或跳出包外
+  8. 正文里的 <img> 必须存在、不得是绝对路径或跳出包外；所有 xhtml 的 href/src 与 CSS url
+     也不得是外部 / 绝对引用
   9. 每章 <p> 文本与源 JSON 逐字一致（含顺序与段数；跳过图注与作者有话要说）
  10. dcterms:modified 存在（Apple 缓存判据），可 --expect-modified 精确比对
  11. --strict-platform 时扫描平台字样残留
+ 12. 目录文案 = display　title、display / num 重号 → WARN（没有 --chapters 时对照 h1）；
+     无封面时 spine[0] 必须是扉页
 """
 from __future__ import annotations
 
@@ -133,6 +136,10 @@ def main() -> int:
                 bad.append(f"{n}: {e}")
     if bad:
         fail("XML 解析失败: " + "; ".join(bad[:5]))
+        for e in errs:
+            print("FAIL: " + e)
+        print("RESULT: FAIL")
+        return 1
 
     if "OEBPS/content.opf" not in names:
         print("FAIL: 找不到 OEBPS/content.opf")
@@ -158,6 +165,13 @@ def main() -> int:
         if sid not in manifest:
             fail(f"spine 引用了不存在的 id: {sid}")
 
+    # 包内不允许有 manifest 未声明的杂项文件（mimetype / container / opf 本身除外）
+    allowed_extra = {"mimetype", "META-INF/container.xml", "OEBPS/content.opf"}
+    declared = allowed_extra | {"OEBPS/" + (it.get("href") or "") for it in manifest.values()}
+    undeclared = sorted(n for n in set(names) - declared if not n.endswith("/"))
+    if undeclared:
+        fail(f"zip 里有 manifest 未声明的文件: {undeclared[:5]}")
+
     # 4 spine 必须包含全部章节文件，且各一次
     chapter_files = sorted([n for n in names if CHAPTER_RE.match(n)], key=chapter_no)
     spine_hrefs = [hrefs.get(sid, "") for sid in spine]
@@ -168,6 +182,14 @@ def main() -> int:
             fail(f"章节文件在 spine 里出现 {cnt} 次（应为 1 次）: {rel}")
 
     # 5 nav ↔ ncx
+    missing_nav = [x for x in ("OEBPS/nav.xhtml", "OEBPS/toc.ncx") if x not in names]
+    if missing_nav:
+        for x in missing_nav:
+            fail(f"缺少必需文件: {x}")
+        for e in errs:
+            print("FAIL: " + e)
+        print("RESULT: FAIL")
+        return 1
     nav_links: list[str] = []
     nav_pairs: list[tuple[str, str]] = []
     nav_root = ET.fromstring(z.read("OEBPS/nav.xhtml"))
@@ -210,6 +232,50 @@ def main() -> int:
     if nav_ch != chapter_rel:
         fail(f"目录里的章节条目与章节文件不一致（目录 {len(nav_ch)} 个，文件 {len(chapter_rel)} 个）")
 
+    # 5c 目录文案 = display　title（WARN）；没有 --chapters 时对照章节 h1 文字
+    def _squash(s: str) -> str:
+        return re.sub(r"\s+", "", s or "")
+
+    if chapters:
+        for cf, ch in zip(chapter_files, chapters):
+            rel = cf[len("OEBPS/"):]
+            labels = [lbl for h, lbl in nav_pairs if h == rel]
+            want = f"{ch.get('display', '')}　{ch.get('title', '')}".strip()
+            if labels and _squash(labels[0]) != _squash(want):
+                warns.append(f"目录文案不一致: {rel} nav「{labels[0]}」vs 期望「{want}」")
+        seen_disp: dict[str, int] = {}
+        seen_num: dict[object, int] = {}
+        for ch in chapters:
+            d = (ch.get("display") or "").strip()
+            if d:
+                seen_disp[d] = seen_disp.get(d, 0) + 1
+            n = ch.get("num")
+            if isinstance(n, int):
+                seen_num[n] = seen_num.get(n, 0) + 1
+        dups = [d for d, n in seen_disp.items() if n > 1]
+        if dups:
+            warns.append(f"display 重号 {dups[:5]}（用 --renumber 重排）")
+        nums = [n for n, c in seen_num.items() if c > 1]
+        if nums:
+            warns.append(f"num 重号 {nums[:5]}（用 --renumber 重排）")
+    else:
+        for cf in chapter_files:
+            rel = cf[len("OEBPS/"):]
+            labels = [lbl for h, lbl in nav_pairs if h == rel]
+            if not labels:
+                continue
+            cr = ET.fromstring(z.read(cf))
+            head = ""
+            for tag in ("h1", "h2", "h3"):
+                for el in cr.iter(XHTML + tag):
+                    head = " ".join("".join(el.itertext()).split())
+                    if head:
+                        break
+                if head:
+                    break
+            if head and _squash(head) != _squash(labels[0]):
+                warns.append(f"目录文案像与章节标题不一致: {rel} nav「{labels[0]}」vs h1「{head}」")
+
     # 6 前置页必须进目录
     for page in ("text/titlepage.xhtml", "text/intro.xhtml"):
         if "OEBPS/" + page in names and page not in nav_links:
@@ -235,8 +301,13 @@ def main() -> int:
                 fail(f"封面 media-type={mt} 与真实格式 {real} 不符")
     else:
         warns.append("没有 properties=cover-image 的封面条目（无封面书可忽略）")
+        if not spine or hrefs.get(spine[0], "") != "text/titlepage.xhtml":
+            fail(f"无封面书的 spine 第一项应为扉页（实际: {hrefs.get(spine[0], spine[0] if spine else None)}）")
 
-    # 8 正文图片
+    # 8 正文图片 + 外部引用（图片也不得是 http/绝对路径；其余 href/src 同样只许包内相对路径）
+    def external_ref(url: str) -> bool:
+        return bool(re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", url) or url.startswith("/"))
+
     for n in names:
         if not n.endswith(".xhtml"):
             continue
@@ -248,6 +319,21 @@ def main() -> int:
                 fail(f"{n} 引用了绝对路径/越界图片: {src}")
             elif fp not in names:
                 fail(f"{n} 引用的图片不存在: {src} → {fp}")
+        root = ET.fromstring(z.read(n))
+        for el in root.iter():
+            for attr in ("href", "src"):
+                val = el.get(attr)
+                if val and external_ref(val):
+                    fail(f"{n} 有外部引用（{attr}）: {val}")
+    for n in names:
+        if not n.endswith(".css"):
+            continue
+        t = z.read(n).decode("utf-8", "ignore")
+        for m in re.finditer(r"url\(\s*['\"]?([^'\")\s]+)", t):
+            if external_ref(m.group(1)):
+                fail(f"{n} 有外部引用（CSS url）: {m.group(1)}")
+        if re.search(r"@import\s+(?:url\(\s*)?['\"]?(?:https?:)?//", t):
+            fail(f"{n} 有外部 @import")
 
     # 9 正文逐字比对
     mismatches = 0

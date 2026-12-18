@@ -83,8 +83,8 @@ def auto_display(chapters: list[dict], renumber: bool = False,
     for k, i in enumerate(extra, 1):
         c = chapters[i]
         d = (c.get("display") or "").strip()
-        if not renumber and re.fullmatch(r"番外[一二三四五六七八九十0-9]+", d):
-            continue
+        if not renumber and d:
+            continue  # 保留作者/源站的自定义番外 display（如「番外·初秋」）
         c["display"] = f"番外{cn_index(k)}"
 
 
@@ -134,7 +134,7 @@ def auto_intro_meta(chapters, meta) -> list[str]:
     if meta.get("intro_meta"):
         return list(meta["intro_meta"])
     total = len(chapters)
-    n_extra = sum(1 for c in chapters if (c.get("display") or "").startswith("番外"))
+    n_extra = sum(1 for c in chapters if _is_extra(c))
     words = chars_of(chapters) / 10000.0
     lead = f"篇　幅：全 {total} 章"
     if n_extra:
@@ -301,11 +301,13 @@ def build_epub(chapters, meta, cover_bytes: bytes | None, cover_ext: str, opts, 
     author = meta["author"]
     lang = meta.get("language", "zh-CN")
     old_uuid = "urn:uuid:" + str(uuid.uuid5(uuid.NAMESPACE_URL, f"novel-seeker:{author}:{title}"))
-    book_uuid = ("urn:uuid:" + str(uuid.uuid4())) if opts.new_id else old_uuid
+    # 已记录的 identifier（通常由 --new-id 写回）优先；没有才用作者+书名派生。
+    current_uuid = meta.get("identifier") or old_uuid
+    book_uuid = ("urn:uuid:" + str(uuid.uuid4())) if opts.new_id else current_uuid
     modified = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     total_chars = chars_of(chapters)
     words_wan = total_chars / 10000.0
-    n_extra = sum(1 for c in chapters if c["display"].startswith("番外"))
+    n_extra = sum(1 for c in chapters if _is_extra(c))
     intro = meta.get("intro") or []
     intro_meta = auto_intro_meta(chapters, meta) if intro else []
 
@@ -313,6 +315,9 @@ def build_epub(chapters, meta, cover_bytes: bytes | None, cover_ext: str, opts, 
     spine: list[str] = []
     front: list[tuple[str, str]] = []
     groups = group_parts(chapters, meta)
+    # group_parts 同时处理了「每章 part」和「book.json 的 parts 范围」两种来源；
+    # 目录必须用同一份标签映射，否则 meta.parts 只在 txt 生效、epub 丢部/卷。
+    part_of = {id(c): label for label, chs in groups for c in chs}
     has_parts = any(g[0] for g in groups)
 
     # cover
@@ -409,7 +414,7 @@ def build_epub(chapters, meta, cover_bytes: bytes | None, cover_ext: str, opts, 
             f'{ch["display"]} {ch.get("title","")}'.strip(), body, "chapter").encode("utf-8")
         spine.append(pid)
         label = f'{ch["display"]}　{ch.get("title","")}'.strip()
-        ch_entries.append((f"text/{pid}.xhtml", label, ch.get("part") or ""))
+        ch_entries.append((f"text/{pid}.xhtml", label, part_of.get(id(ch), "")))
 
     # 把章节按 part 归组（保持顺序）
     grouped: list[tuple[str, list[tuple[str, str]]]] = []

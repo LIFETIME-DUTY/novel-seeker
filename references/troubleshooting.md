@@ -91,7 +91,7 @@
 ## 环境
 
 **Windows 控制台报 UnicodeEncodeError**
-- `set PYTHONIOENCODING=utf-8`（或用 `python -X utf8`）。
+- PowerShell：`$env:PYTHONIOENCODING='utf-8'`；cmd：`set PYTHONIOENCODING=utf-8`（或用 `python -X utf8`）。
 
 **用 heredoc/内联 python 打补丁把文件改坏**
 - shell 会把 `\n` 折叠成真换行，f-string、正则、JSON 都会被打断。**改代码一律用文件编辑**（write/edit），不要 `python - <<EOF` 改源码。

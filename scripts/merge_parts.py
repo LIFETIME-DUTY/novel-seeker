@@ -6,8 +6,9 @@
     python merge_parts.py _work/proof/out -o _work/proof/merged.json --src _work/norm/chapters.json
 
 目录结构约定:
-    _work/proof/out/p0/ch001.json   # 主编黄金范例
+    _work/proof/gold/ch001.original.txt / corrected.txt  # 主编黄金范例（文本，不参与合并）
     _work/proof/out/p1/ch003.json … # 各分卷，文件名 chNNN.json
+    _work/proof/out/p0/ch001.json    # p0 目录（若有）会被忽略，避免黄金范例与 p1 重号冲突
 每份 JSON: {"num":1,"title":"回国","display":"第1章","paragraphs":["…"]}
 """
 from __future__ import annotations
@@ -32,7 +33,9 @@ def main() -> int:
     ap.add_argument("--src", default="", help="源 chapters.json，用于校验段数/标题/顺序")
     args = ap.parse_args()
 
-    files = sorted(glob.glob(os.path.join(args.out_dir, "*", "ch*.json")))
+    # p0 目录留给黄金范例（若有）；不参与全量合并，避免与 p1 同名章重复。
+    files = sorted(p for p in glob.glob(os.path.join(args.out_dir, "*", "ch*.json"))
+                   if os.path.basename(os.path.dirname(p)) != "p0")
     if not files:
         print("ERROR: 没找到分卷稿")
         return 1
@@ -83,6 +86,10 @@ def main() -> int:
             if src[num].get("title") and ch.get("title") != src[num]["title"]:
                 print(f"ERROR: 第 {num} 章标题被改动（标题不在审校范围内）: "
                       f"{src[num]['title']!r} -> {ch.get('title')!r}")
+                return 1
+            if "display" in ch and ch.get("display") != src[num].get("display"):
+                print(f"ERROR: 第 {num} 章 display 被改动（章节编号不在审校范围内）: "
+                      f"{src[num].get('display')!r} -> {ch.get('display')!r}")
                 return 1
             changed += sum(1 for a, b in zip(paras, src[num]["paragraphs"]) if a != b)
         ch.setdefault("display", src.get(num, {}).get("display", ""))

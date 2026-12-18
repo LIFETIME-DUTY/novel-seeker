@@ -29,7 +29,7 @@ description: 把一本中文网络小说从书名做成可读的 txt + epub（�
 
 其余（平台、分卷、命名）按下面的默认值走，不必逐条问。
 
-环境准备：**核心流程零第三方依赖**（构建、校验、规范化、审校、质检都只用标准库），`python -m pip install -r requirements.txt` 只是给抓取与生成封面用。Windows 建议设 `PYTHONIOENCODING=utf-8`。第一次用或改完脚本，先跑 `python tests/run_smoke.py`；想确认"没装任何依赖也能用"，跑 `python tests/run_bare.py`（应输出 `BARE OK`）。
+环境准备：**核心流程零第三方依赖**（构建、校验、规范化、审校、质检都只用标准库），`python -m pip install -r requirements.txt` 只是给抓取与生成封面用。Windows 建议设 `PYTHONIOENCODING=utf-8`。第一次用或改完脚本，先跑 `python tests/run_smoke.py`；回归跑 `python tests/verify_review_fixes.py` 与 `python tests/verify_audit_fixes.py`；想确认"没装任何依赖也能用"，跑 `python tests/run_bare.py`（应输出 `BARE OK`）。
 
 ---
 
@@ -46,6 +46,7 @@ description: 把一本中文网络小说从书名做成可读的 txt + epub（�
    - 结论写进 `book.json` 的 `version_note`，交付时告诉用户"抓的是哪个版本"。
 3. 找到**连载源站**（晋江、长佩、其它），确认是否免费、是否需要登录。
 4. **广泛搜来源，不只一家**：把能读到正文的站点都列出来，取完整性最好的一家当**主源**，其余当**副源**（至少一家）用于交叉比对。理由：单源会缺章、串行、被反爬塞假文本。
+   - **网盘 / 私域下载链接是交给用户的线索，不是你要硬下的目标。** 搜源中见到疑似本书的百度网盘、夸克、阿里云盘、迅雷、Telegram 群文件等下载链接，或任何需要登录、提取码、付费、客户端才能打开的链接（详见 `references/sources.md` 的「疑似书籍的网盘 / 私域下载链接」一节）——不要绕过、不要猜提取码，也不要因为下不了就当没看见。把**原始链接、页面上公开的提取码（如有）、来源页面、判断依据**报给用户，请用户自己去查看 / 下载，然后等用户回复；用户回传文件后再按本流程继续。
 5. 建工作目录，源码与产物分离：
 
 ```
@@ -105,7 +106,7 @@ _work/
    # 重号/断号现在默认 FAIL；确认是原著重复编号时才加 --allow-dup 降级为 WARN
    ```
    它会报章数/字数差、重号（真实书里出现过两个「第37话」）、断号、重复标题、空章，并打印末三章标题供人工对照站点。字数差在 ±3% 内通常只是标点/空白口径（实例：声明 206,862，抓到 207,081，差 219）。
-2. **真伪**：有的站（长佩）在风控时返回"加密但解密后是随机汉字"的伪正文。判真统一用一个脚本 `scripts/textcheck.py`：常用字占比 ≥0.80（内置约 1000 常用字，有 `freq_common.json` 时用统计基准）、字数与站点标注比例落在 0.7–1.55、标点密度 ≥1/80 字、可见字符 ≥200。四个指标任一不过就当失败，**同一章重试/换出口**，千万别把假文本存进去。
+2. **真伪**：有的站（长佩）在风控时返回"加密但解密后是随机汉字"的伪正文。判真统一用一个脚本 `scripts/textcheck.py`：常用字占比 ≥0.80（内置约 1000 常用字，有 `freq_common.json` 时用统计基准）、字数与站点标注比例落在 0.7–1.55、标点密度 ≥1/80 字、汉字数 ≥200。四个指标任一不过就当失败，**同一章重试/换出口**，千万别把假文本存进去。
    - 标定参考：真实小说常用字占比 0.917、标点密度 0.169；随机汉字伪文 0.072；混 8% 生僻字 0.834（说明 0.80 的线留了余量）。
    - 逐章体检：`python scripts/textcheck.py _work/raw/chapters.json`
 3. **规避符还原**：`傻.逼`、`傻/逼`、`鸡/巴`、`做/爱`、`高／潮`、`D.a.mn` 这类站点自我审查产物要还原（这是清理，不是改文）。
@@ -115,7 +116,7 @@ _work/
 - 抓取节流 1–2 秒/章；长任务用后台 job + 日志文件（`--log` 参数带书名与时间戳，避免并发覆盖），**不要用管道 `| head`**（缓冲满 SIGPIPE 会杀掉任务）。
 - 断点续抓：每章落盘，重跑跳过已有章。
 - 出口被风控时：换代理再试（`--proxy http://127.0.0.1:1080`），一个出口通常只够 1–3 章。
-- 遇到登录墙/付费/验证码：**停下来告诉用户**，把已拿到的范围与缺口说清楚，让用户决定（他可能另有来源）。不做绕过。
+- 遇到登录墙/付费/验证码：**停下来告诉用户**，把已拿到的范围与缺口说清楚，让用户决定（他可能另有来源）。不做绕过。遇到疑似书籍的网盘或其他私域下载链接，按阶段 0 规则**把链接报给用户去查看**，不要硬下或忽略。
 
 站点实现细节见 `references/sources.md`，脚本见 `scripts/fetch_jjwxc.py`、`scripts/fetch_changpei.py`。
 
@@ -194,7 +195,7 @@ python scripts/final_check.py _work/norm/chapters.json --strict     # --strict �
 python scripts/complete_check.py _work/norm/chapters.json          # 完整性（章数/重号/断号）
 
 已经交付过、源 JSON 已清理的 epub，可以只做结构体检：`validate_epub.py 书.epub`（不给 --chapters）。
-想给**任意** epub 改前页/修目录：`patch_epub.py 书.epub --titlepage --intro-file 简介.md --fix-nav --refresh-modified`。
+想给**已有** epub（OEBPS 布局）改前页/修目录：`patch_epub.py 书.epub --titlepage --intro-file 简介.md --fix-nav --refresh-modified`。
 ```
 
 必须全过：
@@ -283,7 +284,7 @@ python scripts/complete_check.py _work/norm/chapters.json          # 完整性�
 
 ## 绝对不要做的事
 
-- 不绕过登录、付费、验证码；遇到就停下告知用户。
+- 不绕过登录、付费、验证码；遇到就停下告知用户。不猜网盘提取码、不用第三方解析绕过登录 / 客户端限制；遇到疑似书籍的网盘或其他私域下载链接，把链接报给用户去看，不硬下也不擅自忽略。
 - **不在没读懂的前提下动正文**：`reading_brief.md` 九节没填满，不许切卷、不许改一句。
 - **不改变作者原意**（事实、语气、留白三层都不许动）——这条比"通顺"重要，也比改动率指标重要；拿不准就保留。
 - 不删改情节、不合并拆分段落、不换同义词"提升文笔"、不把 `「」` 改成 `“”`、不把 `——` 改成逗号。
@@ -308,7 +309,7 @@ python scripts/complete_check.py _work/norm/chapters.json          # 完整性�
 | 校验 | `python scripts/validate_epub.py x.epub --chapters norm.json --strict-platform` |
 | 校验（纯结构，无源 JSON） | `python scripts/validate_epub.py x.epub` |
 | txt↔epub 一致性 | `python scripts/check_txt.py x.txt x.epub` |
-| 改任意 epub 前页/修目录 | `python scripts/patch_epub.py x.epub --titlepage --intro-file 简介.md --fix-nav --refresh-modified` |
+| 改已有 epub（OEBPS 布局）前页/修目录 | `python scripts/patch_epub.py x.epub --titlepage --intro-file 简介.md --fix-nav --refresh-modified` |
 | 体检 | `python scripts/final_check.py norm.json --names 甲,乙,丙 [--strict]` |
 | 指代扫描 | `python scripts/pron_scan.py norm.json --female 甲,乙 --male 丙 -o 指代.md` |
 | 应用指代修订 | `python scripts/apply_pron.py norm.json edits.json --names 甲,乙,丙 -o fixed.json` |

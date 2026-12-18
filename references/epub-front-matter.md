@@ -69,7 +69,7 @@ python scripts/validate_epub.py x.epub --chapters norm.json    # 会比对 nav/n
 
 ## 5b. 插图与「作者有话要说」
 
-- `"figures": [{"after": 3, "file": "img/c01.jpg", "alt": "…", "caption": "图一"}]` → 在第 3 段后插 `<figure><img/><figcaption/></figure>`，图片写进 `OEBPS/img/` 并登记 manifest。`file` 用相对路径时以**源 chapters.json 所在目录**为基准（`normalize.py` 会把它转成绝对路径，之后换目录也不会丢图）。
+- `"figures": [{"after": 3, "file": "img/c01.jpg", "alt": "…", "caption": "图一"}]` → 在第 3 段后插 `<figure><img/><figcaption/></figure>`，图片写进 `OEBPS/images/figures/` 并登记 manifest。`file` 用相对路径时以**源 chapters.json 所在目录**为基准（`normalize.py` 会把它转成绝对路径，之后换目录也不会丢图）。
 - `"note": ["…"]` → 章末 `<aside class="author-note">`，带「作者有话要说」小标题，样式比正文小一号、灰一点；**txt 里则写成单独一段 `【作者有话要说】` + 正文**，读者一眼能看出这不是小说正文。
 - 校验器比对正文时**排除** `<figure>` 与 `<aside>` 里的 `<p>`，否则段数会对不上。
 

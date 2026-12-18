@@ -120,6 +120,12 @@ def main() -> int:
         if num in corpus:
             if len(ch["paragraphs"]) != len(corpus[num]["paragraphs"]):
                 errors.append(f"ch{num} 段数 {len(corpus[num]['paragraphs'])}->{len(ch['paragraphs'])}")
+            # 标题与章节编号（display）同样不在审校范围内；display 缺省可由 merge 继承源稿，
+            # 但一旦分卷稿里写了不同的值就必须报错。
+            if ch.get("title") != corpus[num].get("title"):
+                errors.append(f"ch{num} 标题被改动: {corpus[num].get('title')!r} -> {ch.get('title')!r}")
+            if "display" in ch and ch.get("display") != corpus[num].get("display"):
+                errors.append(f"ch{num} display 被改动: {corpus[num].get('display')!r} -> {ch.get('display')!r}")
             # 结构字段（部/卷、插图、作者有话要说）不允许被审校改动；
             # 分卷稿里没写这些键是正常的（合并时会从源稿继承）。
             for key in STRUCT_FIELDS:

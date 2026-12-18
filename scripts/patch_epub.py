@@ -101,6 +101,47 @@ def heading_text(root: ET.Element) -> str:
     return ""
 
 
+def nav_part_map(nav_bytes: bytes) -> dict[str, str]:
+    """读旧 nav 的部/卷层级，返回 {章 href: 部/卷名}。读不到就返回 {}。
+
+    build_book 的两级 nav 形态：<li><span>上卷</span><ol><li><a href=…>…。
+    只用这里做层级保留；扁平 nav 返回空 dict。
+    """
+    try:
+        root = ET.fromstring(nav_bytes)
+    except ET.ParseError:
+        return {}
+    EPUB_NS = "{http://www.idpf.org/2007/ops}"
+    nav = None
+    for cand in root.iter(XHTML + "nav"):
+        if cand.get(EPUB_NS + "type") == "toc":
+            nav = cand
+            break
+    if nav is None:
+        return {}
+    top = nav.find(XHTML + "ol")
+    if top is None:
+        return {}
+    parts: dict[str, str] = {}
+    for li in top.findall(XHTML + "li"):
+        child_ol = li.find(XHTML + "ol")
+        if child_ol is None:
+            continue
+        label_el = None
+        for el in list(li):
+            if el.tag in (XHTML + "span", XHTML + "a"):
+                label_el = el
+                break
+        part = " ".join("".join(label_el.itertext()).split()) if label_el is not None else ""
+        if not part:
+            continue
+        for cli in child_ol.findall(XHTML + "li"):
+            a = cli.find(XHTML + "a")
+            if a is not None and a.get("href"):
+                parts[a.get("href")] = part
+    return parts
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("epub")
@@ -121,15 +162,22 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
-    acts = any([args.titlepage, args.intro_file, args.colophon, args.no_colophon,
-                args.fix_nav, args.strip_platform])
+    acts = any([args.titlepage, args.intro_file, args.intro_keep, args.colophon,
+                args.no_colophon, args.fix_nav, args.strip_platform, args.refresh_modified])
     if not acts:
-        print("ERROR: 至少给一个动作（--titlepage/--intro-file/--colophon/--fix-nav/…）",
+        print("ERROR: 至少给一个动作（--titlepage/--intro-file/--intro-keep/--colophon/--fix-nav/…）",
               file=sys.stderr)
         return 2
     if args.colophon and not (args.words or args.chapters):
         print("ERROR: --colophon 需要 --words 与/或 --chapters", file=sys.stderr)
         return 2
+    if args.colophon and args.no_colophon:
+        print("ERROR: --colophon 与 --no-colophon 不能同时用", file=sys.stderr)
+        return 2
+    if args.no_colophon:
+        args.fix_nav = True  # 删版权页后必须同步修目录，否则留下悬空链接
+    if args.intro_keep:
+        args.fix_nav = True  # 把原有简介页保留并补进目录
 
     z = zipfile.ZipFile(args.epub)
     entries = [(i, z.read(i.filename)) for i in z.infolist()]
@@ -197,6 +245,12 @@ def main() -> int:
     # ---------- 目录重建 ----------
     nav_name = next((n for n in names if n.endswith("nav.xhtml")), "OEBPS/nav.xhtml")
     nav_dir = nav_name.rsplit("/", 1)[0] + "/"
+    old_part_by_href: dict[str, str] = {}
+    if args.fix_nav and nav_name in by_name:
+        old_part_by_href = nav_part_map(by_name[nav_name][1])
+    if args.intro_keep and "OEBPS/" + in_href not in by_name and in_href not in new_pages:
+        print(f"ERROR: --intro-keep 找不到原简介页 OEBPS/{in_href}", file=sys.stderr)
+        return 2
     chapters = []  # (href 相对 nav, 标题)
     skip_prefix = tuple(x for x in (tp_href, in_href, co_href, "text/cover.xhtml") if x)
     for href in spine_hrefs:
@@ -211,6 +265,8 @@ def main() -> int:
         chapters.append((href, heading_text(root) or os.path.basename(href)))
 
     avail = {h for h in (tp_href, in_href, co_href) if "OEBPS/" + h in by_name or h in new_pages}
+    if args.no_colophon:
+        avail.discard(co_href)
     nav_items = []
     if "cover.xhtml" in " ".join(spine_hrefs[:1]):
         nav_items.append(("text/cover.xhtml", "封面"))
@@ -229,8 +285,8 @@ def main() -> int:
         plan.append(f"重建简介页 → {in_href}")
     if args.colophon:
         plan.append(f"重建版权页 → {co_href}")
-    if args.no_colophon and co_href in by_name:
-        plan.append(f"删除版权页 → {co_href}")
+    if args.no_colophon and ("OEBPS/" + co_href) in by_name:
+        plan.append(f"删除版权页 → {co_href}（同步修目录）")
     if args.fix_nav:
         plan.append(f"重建目录：{len(nav_items)} 条（nav + ncx）")
     if args.strip_platform:
@@ -245,7 +301,7 @@ def main() -> int:
         return 0
 
     # ---------- 写回 ----------
-    drop = {f"OEBPS/{co_href}"} if (args.no_colophon and co_href in by_name) else set()
+    drop = {f"OEBPS/{co_href}"} if (args.no_colophon and ("OEBPS/" + co_href) in by_name) else set()
     out_entries: list[tuple[zipfile.ZipInfo, bytes]] = []
     changed = []
     for info, data in entries:
@@ -286,8 +342,28 @@ def main() -> int:
 
     # nav 内容
     if args.fix_nav:
-        lis = "\n".join(f'<li><a href="{esc(posix_rel(os.path.join("OEBPS", h), nav_dir))}">'
-                        f'{esc(lbl)}</a></li>' for h, lbl in nav_items)
+        def nav_href(h: str, base: str) -> str:
+            return posix_rel(os.path.join("OEBPS", h), base)
+
+        # 保留旧 nav 的部/卷层级（否则 --fix-nav 会把两级目录拍平）。
+        grouped_entries: list[tuple[str, list[tuple[str, str]]]] = []
+        for h, lbl in nav_items:
+            part = old_part_by_href.get(h, "")
+            if part and grouped_entries and grouped_entries[-1][0] == part:
+                grouped_entries[-1][1].append((h, lbl))
+            else:
+                grouped_entries.append((part, [(h, lbl)]))
+        lis_parts: list[str] = []
+        for part, items in grouped_entries:
+            if part:
+                inner_lis = "\n".join(
+                    f'<li><a href="{esc(nav_href(h, nav_dir))}">{esc(lbl)}</a></li>'
+                    for h, lbl in items)
+                lis_parts.append(f'<li><span>{esc(part)}</span>\n<ol>\n{inner_lis}\n</ol>\n</li>')
+            else:
+                h, lbl = items[0]
+                lis_parts.append(f'<li><a href="{esc(nav_href(h, nav_dir))}">{esc(lbl)}</a></li>')
+        lis = "\n".join(lis_parts)
         nav = page("目录", "front",
                    f'<nav epub:type="toc" id="toc">\n<h1 class="ct">目　录</h1>\n'
                    f'<div class="rule"></div>\n<ol>\n{lis}\n</ol>\n</nav>',
@@ -295,6 +371,7 @@ def main() -> int:
         upsert(nav_name[len("OEBPS/"):], nav.encode())
 
         ncx_name = next((n for n in names if n.endswith("toc.ncx")), "OEBPS/toc.ncx")
+        ncx_dir = ncx_name.rsplit("/", 1)[0] + "/"
         uid = ""
         dc_id = opf_root.find("opf:metadata/dc:identifier", NS)
         if dc_id is not None and dc_id.text:
@@ -303,14 +380,33 @@ def main() -> int:
         if not book_title:
             t = opf_root.find("opf:metadata/dc:title", NS)
             book_title = (t.text or "").strip() if t is not None else ""
-        pts = []
-        for i, (h, lbl) in enumerate(nav_items, 1):
-            src = posix_rel(os.path.join("OEBPS", h), ncx_name.rsplit("/", 1)[0] + "/")
-            pts.append(f'<navPoint id="np{i}" playOrder="{i}"><navLabel><text>{esc(lbl)}</text>'
-                       f"</navLabel><content src=\"{esc(src)}\"/></navPoint>")
+        play = [0]
+
+        def ncx_point(href: str, label: str, children: str = "") -> str:
+            play[0] += 1
+            n = play[0]
+            src = nav_href(href, ncx_dir)
+            child_xml = "\n" + children + "\n" if children else ""
+            return (f'<navPoint id="np{n}" playOrder="{n}"><navLabel><text>{esc(label)}</text></navLabel>'
+                    f'<content src="{esc(src)}"/>{child_xml}</navPoint>')
+
+        pts: list[str] = []
+        for part, items in grouped_entries:
+            if part:
+                play[0] += 1
+                parent_no = play[0]
+                kids = "\n".join(ncx_point(h, lbl) for h, lbl in items)
+                src = nav_href(items[0][0], ncx_dir)
+                pts.append(f'<navPoint id="np{parent_no}" playOrder="{parent_no}">'
+                           f'<navLabel><text>{esc(part)}</text></navLabel>'
+                           f'<content src="{esc(src)}"/>\n{kids}\n</navPoint>')
+            else:
+                h, lbl = items[0]
+                pts.append(ncx_point(h, lbl))
+        depth = 2 if any(part for part, _ in grouped_entries) else 1
         ncx = ('<?xml version="1.0" encoding="utf-8"?>\n'
                f'<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1" xml:lang="zh-CN">\n'
-               f"<head><meta name=\"dtb:uid\" content=\"{esc(uid)}\"/><meta name=\"dtb:depth\" content=\"1\"/>"
+               f"<head><meta name=\"dtb:uid\" content=\"{esc(uid)}\"/><meta name=\"dtb:depth\" content=\"{depth}\"/>"
                f'<meta name="dtb:totalPageCount" content="0"/><meta name="dtb:maxPageNumber" content="0"/>'
                f"</head>\n<docTitle><text>{esc(book_title)}</text></docTitle>\n"
                f"<navMap>\n" + "\n".join(pts) + "\n</navMap>\n</ncx>\n")
@@ -368,9 +464,11 @@ def main() -> int:
                 break
 
     ensure_ids()
-    if args.no_colophon and co_href in by_name:
+    if args.no_colophon and ("OEBPS/" + co_href) in by_name:
         cid = id_of.get(co_href)
         if cid:
+            # 除 spine itemref 外，manifest 的 item 也要删，否则校验与严格阅读器会看到缺文件。
+            opf_text = re.sub(r'<item\b[^>]*\bid="' + re.escape(cid) + r'"[^>]*/>', '', opf_text)
             opf_text = opf_text.replace('<itemref idref="%s"/>' % cid, "")
 
     # dcterms:modified
