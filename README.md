@@ -58,6 +58,7 @@ novel-seeker/
 ├── references/
 │   ├── workflow.md              # 各阶段的命令与清单
 │   ├── proofreading.md          # 审校规范（含「先读懂」与「不改原意」硬约束）
+│   ├── punctuation-constraints.md # 标点约束（GB/T 15834—2011：红黄绿清单 + 条款速查）
 │   ├── epub-front-matter.md     # 封面/扉页/简介/目录/版权页的字段与顺序
 │   ├── sources.md               # 各站抓取要点、真伪四指标、长佩解密
 │   ├── cover-brief.md           # 原创封面怎么想、三种封面选项
@@ -145,3 +146,4 @@ python tests/run_bare.py             # 零依赖环境自检（屏蔽 Pillow/num
 ## 版本
 
 - 2026-11：首版。含 21 个脚本、7 篇参考、2 套测试；独立审查发现的 9 个 P0 与主要 P1 已修复并固化为回归。
+- 2026-12：新增 `references/punctuation-constraints.md`（GB/T 15834—2011《标点符号用法》标点约束：优先级、红黄绿清单、条款速查），接入阶段 7 审校；参考文档 7 → 8 篇。

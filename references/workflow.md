@@ -77,6 +77,8 @@ python scripts/final_check.py _work/norm/chapters.json --out _work/体检.md
 
 ## 审校前置（不许跳）
 
+标点判定先读 `references/punctuation-constraints.md`（GB/T 15834—2011）：只按它的红黄绿清单判形式错误，标准里的“可 / 宜 / 通常”不算错；拿不准保留原文、进争议清单。
+
 ```bash
 python scripts/read_prep.py _work/norm/chapters.json -o _work/reading
 # 然后人读 + 填满 _work/reading/reading_brief.md（九节）

@@ -38,6 +38,7 @@ python scripts/final_check.py norm.json --names 甲,乙,丙
 
 - [ ] **审校前**：`python scripts/check_reading.py _work/reading/reading_brief.md` 通过（九节填满；「留白」一节允许写「本书几乎没有明显留白」+依据，留空只会 WARN 不阻塞）
 - [ ] **审校中**：每一卷的 prompt 里都带了 `reading_brief.md`；改动与「留白清单」「人物表」冲突的一律回退
+- [ ] **标点约束**：标点改动逐条按 `references/punctuation-constraints.md`（GB/T 15834—2011）判：只改形式错误并引条款号；引号体系、语气叠号、成串省略号、陈述式自问的句号等作者风格未被动
 - [ ] 首章首段、末章末段与源站一致（首尾最容易缺）
 - [ ] 章数 = 源站章数；番外一篇不缺
 - [ ] 扉页只有书名/全本/作者；简介页没有来源字样；版权页篇幅数字与正文实算一致
