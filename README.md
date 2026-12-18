@@ -12,19 +12,15 @@ DSH / 兼容 Agent Skills 的环境：
 
 ```bash
 # 方式一：git clone 后放进 skills 目录
-git clone <本仓库地址> ~/.dsh/skills/novel-seeker
+git clone <本仓库地址>
 
 # 方式二：下载 zip 解压
-unzip novel-seeker.zip -d ~/.dsh/skills/
-
-# 方式三：Windows 资源管理器
-#   把 novel-seeker 文件夹整个放进 %USERPROFILE%\.dsh\skills\
 ```
 
-放好后目录应为 `~/.dsh/skills/novel-seeker/SKILL.md`。确认加载：
+放好后目录应为 `/.../skills/novel-seeker/SKILL.md`。确认加载：
 
 ```bash
-python ~/.dsh/skills/novel-seeker/tests/run_smoke.py     # 应输出 ALL PASS
+python /.../skills/novel-seeker/tests/run_smoke.py     # 应输出 ALL PASS
 ```
 
 ## 依赖
