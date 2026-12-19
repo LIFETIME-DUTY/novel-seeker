@@ -11,10 +11,8 @@
 DSH / 兼容 Agent Skills 的环境：
 
 ```bash
-# 方式一：git clone 后放进 skills 目录
+# 方式：git clone 后放进 skills 目录
 git clone <本仓库地址>
-
-# 方式二：下载 zip 解压
 ```
 
 放好后目录应为 `/.../skills/novel-seeker/SKILL.md`。确认加载：
